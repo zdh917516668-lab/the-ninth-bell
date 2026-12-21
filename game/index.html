@@ -1,0 +1,851 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Ninth Bell — a horror game</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{background:#000;height:100%;overflow:hidden;font-family:Georgia,'Times New Roman',serif;color:#d8cfc0}
+  #wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse at 50% 45%,#14100c 0%,#000 70%)}
+  #stage{position:relative;width:min(100vw,177.78vh);aspect-ratio:16/9;box-shadow:0 0 90px rgba(0,0,0,.95)}
+  canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+  .hud{position:absolute;pointer-events:none;text-shadow:0 1px 3px #000,0 0 12px rgba(0,0,0,.8);z-index:5}
+  #objective{top:3.2%;left:0;right:0;text-align:center;font-size:clamp(11px,1.55vw,20px);letter-spacing:.28em;text-transform:uppercase;color:#cbbfa5;opacity:.92}
+  #objective b{color:#f0d9a0;font-weight:normal}
+  #stats{left:3%;bottom:4%;font-size:clamp(10px,1.3vw,17px);letter-spacing:.14em;text-transform:uppercase}
+  .bar{width:clamp(110px,15vw,210px);height:7px;background:rgba(255,255,255,.13);border:1px solid rgba(216,207,192,.45);margin:4px 0 10px}
+  .fill{height:100%;transition:width .25s}
+  #sanFill{background:linear-gradient(90deg,#7d1f1f,#c8452c)}
+  #batFill{background:linear-gradient(90deg,#8a6a1f,#f0d9a0)}
+  #reels{right:3%;bottom:4%;text-align:right;font-size:clamp(11px,1.5vw,20px);letter-spacing:.2em;text-transform:uppercase}
+  #reels .big{font-size:clamp(20px,3.2vw,42px);color:#f0d9a0;letter-spacing:.08em}
+  #prompt{left:0;right:0;bottom:16%;text-align:center;font-size:clamp(12px,1.7vw,22px);letter-spacing:.18em;color:#f0d9a0}
+  #toast{left:0;right:0;top:15%;text-align:center;font-size:clamp(13px,2vw,26px);font-style:italic;color:#e8dcc2;opacity:0;transition:opacity .6s}
+  #cross{left:50%;top:50%;transform:translate(-50%,-50%);font-size:14px;color:rgba(240,217,160,.75)}
+  .screen{position:absolute;inset:0;z-index:10;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:4%}
+  .screen h1{font-size:clamp(34px,7vw,96px);font-weight:normal;letter-spacing:.32em;text-indent:.32em;color:#e8dcc2;text-shadow:0 0 34px rgba(0,0,0,.95),0 2px 0 #000}
+  .screen h2{font-size:clamp(12px,1.8vw,24px);font-weight:normal;letter-spacing:.5em;text-indent:.5em;text-transform:uppercase;color:#a5937a;margin-top:1.2%}
+  .screen p{max-width:640px;margin-top:2.6%;font-size:clamp(12px,1.55vw,20px);line-height:1.65;color:#c9bda6;font-style:italic}
+  .screen .keys{margin-top:2.2%;font-style:normal;font-size:clamp(10px,1.25vw,16px);letter-spacing:.16em;text-transform:uppercase;color:#8f8271;line-height:2}
+  .screen .keys b{color:#e8dcc2;font-weight:normal;border:1px solid rgba(216,207,192,.4);padding:1px 7px;margin:0 2px}
+  button{pointer-events:auto;margin-top:3.2%;background:rgba(20,14,8,.72);color:#f0d9a0;border:1px solid rgba(240,217,160,.55);
+    font-family:inherit;font-size:clamp(13px,1.7vw,22px);letter-spacing:.34em;text-indent:.34em;text-transform:uppercase;
+    padding:14px 38px;cursor:pointer;transition:all .25s}
+  button:hover{background:rgba(240,217,160,.16);box-shadow:0 0 26px rgba(240,217,160,.25)}
+  #title{background:linear-gradient(180deg,rgba(0,0,0,.62),rgba(0,0,0,.18) 45%,rgba(0,0,0,.78))}
+  #dead{background:radial-gradient(ellipse at 50% 42%,rgba(60,4,4,.28),rgba(0,0,0,.94) 75%);display:none}
+  #dead h1{color:#c8452c;letter-spacing:.18em}
+  #escaped{background:linear-gradient(180deg,rgba(38,34,22,.35),rgba(0,0,0,.88));display:none}
+  #paused{background:rgba(0,0,0,.72);display:none}
+  .hidden{display:none!important}
+</style>
+</head>
+<body>
+<div id="wrap"><div id="stage">
+  <canvas id="game" width="1280" height="720"></canvas>
+
+  <div class="hud" id="objective">Find the <b>six reels</b> · then reach the west door</div>
+  <div class="hud" id="stats">
+    <div>Sanity</div><div class="bar"><div class="fill" id="sanFill" style="width:100%"></div></div>
+    <div>Torch battery</div><div class="bar"><div class="fill" id="batFill" style="width:100%"></div></div>
+  </div>
+  <div class="hud" id="reels"><div class="big"><span id="reelCount">0</span> / 6</div><div>reels recovered</div></div>
+  <div class="hud" id="prompt"></div>
+  <div class="hud" id="toast"></div>
+  <div class="hud" id="cross">·</div>
+
+  <div class="screen" id="title">
+    <h2>The house that rings itself</h2>
+    <h1>THE NINTH<br>BELL</h1>
+    <p>Eight bells were cast for the chapel of St. Veran. The ninth was never cast — yet it tolls at 3 a.m.,
+       and something in the dark walks toward the sound. Recover the six confession reels before it finds you.
+       It only moves when you are not looking at it. Mostly.</p>
+    <div class="keys">
+      <b>W A S D</b> move &nbsp; <b>Mouse</b> look &nbsp; <b>Shift</b> run<br>
+      <b>E</b> take / open &nbsp; <b>F</b> torch &nbsp; <b>P</b> pause
+    </div>
+    <button id="startBtn">Enter the house</button>
+  </div>
+
+  <div class="screen" id="dead">
+    <h2>The ninth bell tolls for you</h2>
+    <h1>IT FOUND YOU</h1>
+    <p id="deadText">You recovered 0 of the six reels.</p>
+    <button id="retryBtn">Try again</button>
+  </div>
+
+  <div class="screen" id="escaped">
+    <h2>Dawn, at last</h2>
+    <h1>YOU ESCAPED</h1>
+    <p id="escapeText">The reels are safe. Behind you, very faintly, a bell that does not exist rings once more.</p>
+    <button id="againBtn">Play again</button>
+  </div>
+
+  <div class="screen" id="paused">
+    <h1 style="font-size:clamp(26px,4.5vw,58px)">HELD BREATH</h1>
+    <p>The house waits with you.</p>
+    <button id="resumeBtn">Continue</button>
+  </div>
+</div></div>
+
+<script>
+'use strict';
+/* ============================================================
+   THE NINTH BELL — an original first-person horror game.
+   Single file, no network, no assets: every texture, sprite and
+   sound below is generated procedurally at load.
+   ============================================================ */
+const cv = document.getElementById('game'), ctx = cv.getContext('2d');
+const W = cv.width, H = cv.height;
+const $ = id => document.getElementById(id);
+const clamp=(v,a,b)=>v<a?a:v>b?b:v, lerp=(a,b,t)=>a+(b-a)*t;
+const dist2=(x1,y1,x2,y2)=>(x2-x1)*(x2-x1)+(y2-y1)*(y2-y1);
+/* deterministic rng so the house looks the same every visit */
+let seed=1913; const rnd=()=>{seed=(seed*1103515245+12345)&0x7fffffff;return seed/0x7fffffff;};
+const rr=(a,b)=>a+rnd()*(b-a);
+
+/* ---------------- the house ----------------
+   1 peeling wallpaper · 2 brick · 3 dark wood panelling
+   4 chapel tile · 5 portrait wall · 9 the west door      */
+const MAP = [
+"111111111111111111111111",
+"100000000010000000000001",
+"101110111010111011101101",
+"101000100000100010001001",
+"101010101110101010101101",
+"100010100010001010100001",
+"111010111010111010111011",
+"100000100000100000100001",
+"101110101110101110101101",
+"101000001000001000101001",
+"101011101011101011101101",
+"100010001000100010001001",
+"111010111010111010111011",
+"100000100000100000100001",
+"101110101110101110101101",
+"101000100010001000100001",
+"101010101010101010101101",
+"100010001000100010001001",
+"111010111010111010111011",
+"900000100000100000100001",
+"111010111010111010111011",
+"100000000000000000000001",
+"101110111011101110111101",
+"111111111111111111111111",
+].map(r=>r.split('').map(Number));
+/* dress the walls by wing: brick chapel north, portraits in the
+   gallery, green tile in the washrooms, wood panelling south */
+for(let y=0;y<MAP.length;y++)for(let x=0;x<MAP[0].length;x++){
+  if(MAP[y][x]!==1)continue;
+  if(y<6)MAP[y][x]=(x+y)%5===0?4:2;
+  else if(y>17)MAP[y][x]=3;
+  else if((x*7+y*13)%11===0)MAP[y][x]=5;
+  else if((x+y)%7===0)MAP[y][x]=3;
+}
+const MW=MAP[0].length, MH=MAP.length;
+const solid=(x,y)=>{const mx=Math.floor(x),my=Math.floor(y);
+  return mx<0||my<0||mx>=MW||my>=MH||MAP[my][mx]>0;};
+
+/* ---------------- procedural textures ---------------- */
+function makeTex(draw){const c=document.createElement('canvas');c.width=c.height=256;
+  draw(c.getContext('2d'),256);return c;}
+function grime(g,s,n,alpha){for(let i=0;i<n;i++){const x=rnd()*s,y=rnd()*s,r=rr(4,42);
+  const gr=g.createRadialGradient(x,y,0,x,y,r);
+  gr.addColorStop(0,'rgba(0,0,0,'+alpha*rnd()+')');gr.addColorStop(1,'rgba(0,0,0,0)');
+  g.fillStyle=gr;g.beginPath();g.arc(x,y,r,0,7);g.fill();}}
+function cracks(g,s,n){g.strokeStyle='rgba(0,0,0,.5)';for(let i=0;i<n;i++){
+  let x=rnd()*s,y=rnd()*s;g.lineWidth=rr(.5,1.6);g.beginPath();g.moveTo(x,y);
+  for(let j=0;j<9;j++){x+=rr(-16,16);y+=rr(4,20);g.lineTo(x,y);}g.stroke();}}
+
+const TEX={};
+TEX[1]=makeTex((g,s)=>{ /* peeling damask wallpaper over plaster */
+  g.fillStyle='#5c5340';g.fillRect(0,0,s,s);
+  g.fillStyle='#6b604a';for(let x=0;x<s;x+=32)g.fillRect(x,0,16,s);
+  g.fillStyle='rgba(196,170,110,.18)';
+  for(let y=16;y<s;y+=42)for(let x=8;x<s;x+=32){
+    g.save();g.translate(x+((y/42)%2)*16,y);g.rotate(Math.PI/4);g.fillRect(-6,-6,12,12);g.restore();}
+  for(let i=0;i<26;i++){ /* torn patches showing grey plaster */
+    g.fillStyle='rgba(122,116,104,'+rr(.22,.5)+')';g.beginPath();
+    const x=rnd()*s,y=rnd()*s;g.moveTo(x,y);
+    for(let j=0;j<6;j++)g.lineTo(x+rr(-34,34),y+rr(-26,26));g.closePath();g.fill();}
+  g.fillStyle='rgba(28,20,12,.8)';g.fillRect(0,s-14,s,14);       /* skirting */
+  g.fillStyle='rgba(0,0,0,.55)';g.fillRect(0,0,s,14);
+  grime(g,s,70,.5);cracks(g,s,7);
+});
+TEX[2]=makeTex((g,s)=>{ /* damp chapel brick */
+  g.fillStyle='#3d3436';g.fillRect(0,0,s,s);
+  const bh=21,bw=62;
+  for(let y=0,row=0;y<s;y+=bh,row++)for(let x=-bw;x<s+bw;x+=bw){
+    const ox=x+(row%2?bw/2:0),t=rr(-14,14);
+    g.fillStyle='rgb('+(96+t)+','+(58+t*.6)+','+(52+t*.5)+')';
+    g.fillRect(ox+2,y+2,bw-4,bh-4);
+    g.fillStyle='rgba(255,255,255,.05)';g.fillRect(ox+2,y+2,bw-4,3);}
+  for(let i=0;i<14;i++){const x=rnd()*s; /* water streaks */
+    const gr=g.createLinearGradient(x,0,x+8,0);
+    gr.addColorStop(0,'rgba(10,14,10,0)');gr.addColorStop(.5,'rgba(10,16,10,.55)');gr.addColorStop(1,'rgba(10,14,10,0)');
+    g.fillStyle=gr;g.fillRect(x,0,8,s);}
+  grime(g,s,80,.6);cracks(g,s,5);
+});
+TEX[3]=makeTex((g,s)=>{ /* dark wood panelling */
+  g.fillStyle='#33241a';g.fillRect(0,0,s,s);
+  for(let x=0;x<s;x+=64){
+    g.fillStyle='rgb('+Math.round(rr(58,74))+','+Math.round(rr(40,50))+','+Math.round(rr(26,34))+')';
+    g.fillRect(x+3,10,58,s-20);
+    g.strokeStyle='rgba(0,0,0,.75)';g.lineWidth=3;g.strokeRect(x+8,20,48,s-40);
+    g.strokeStyle='rgba(214,178,120,.16)';g.lineWidth=1;g.strokeRect(x+11,23,42,s-46);
+    for(let i=0;i<26;i++){g.strokeStyle='rgba(0,0,0,'+rr(.08,.3)+')';g.lineWidth=1;
+      const gx=x+rr(6,58);g.beginPath();g.moveTo(gx,12);
+      g.bezierCurveTo(gx+rr(-4,4),s*.35,gx+rr(-4,4),s*.65,gx,s-12);g.stroke();}}
+  grime(g,s,46,.55);
+});
+TEX[4]=makeTex((g,s)=>{ /* cracked green chapel tile */
+  g.fillStyle='#26302c';g.fillRect(0,0,s,s);
+  const t=42;
+  for(let y=0;y<s;y+=t)for(let x=0;x<s;x+=t){
+    const v=rr(-10,12);
+    g.fillStyle='rgb('+(52+v)+','+(76+v)+','+(68+v)+')';g.fillRect(x+2,y+2,t-4,t-4);
+    g.fillStyle='rgba(255,255,255,.07)';g.fillRect(x+2,y+2,t-4,5);
+    if(rnd()<.16){g.fillStyle='rgba(0,0,0,.5)';g.beginPath();
+      g.moveTo(x+rnd()*t,y);g.lineTo(x+t,y+rnd()*t);g.lineTo(x+rnd()*t,y+t);g.fill();}}
+  grime(g,s,90,.65);cracks(g,s,10);
+});
+TEX[5]=makeTex((g,s)=>{ /* a portrait whose sitter was scratched out */
+  g.fillStyle='#4c4436';g.fillRect(0,0,s,s);
+  g.fillStyle='#5a5040';for(let x=0;x<s;x+=32)g.fillRect(x,0,16,s);
+  g.fillStyle='#6e5a2e';g.fillRect(58,26,140,196);
+  g.fillStyle='#8a713a';g.fillRect(64,32,128,184);
+  const gr=g.createRadialGradient(128,105,8,128,128,120);
+  gr.addColorStop(0,'#3a332a');gr.addColorStop(1,'#14100c');
+  g.fillStyle=gr;g.fillRect(72,40,112,168);
+  g.fillStyle='rgba(198,186,166,.85)'; /* pale oval where a face was */
+  g.beginPath();g.ellipse(128,102,27,36,0,0,7);g.fill();
+  g.fillStyle='rgba(16,12,10,.92)';    /* the dress below it */
+  g.beginPath();g.moveTo(88,208);g.quadraticCurveTo(128,132,168,208);g.closePath();g.fill();
+  g.strokeStyle='rgba(10,8,6,.9)';     /* scratch marks */
+  for(let i=0;i<17;i++){g.lineWidth=rr(1,2.6);g.beginPath();
+    const x=rr(102,154);g.moveTo(x,rr(66,92));g.lineTo(x+rr(-9,9),rr(112,146));g.stroke();}
+  grime(g,s,40,.5);
+});
+TEX[9]=makeTex((g,s)=>{ /* the west door, chained */
+  g.fillStyle='#241811';g.fillRect(0,0,s,s);
+  for(let x=0;x<s;x+=42){g.fillStyle='rgb('+Math.round(rr(66,82))+','+Math.round(rr(46,56))+',30)';
+    g.fillRect(x+2,0,38,s);
+    for(let i=0;i<18;i++){g.strokeStyle='rgba(0,0,0,'+rr(.1,.32)+')';
+      const gx=x+rr(4,38);g.beginPath();g.moveTo(gx,0);g.lineTo(gx+rr(-3,3),s);g.stroke();}}
+  g.fillStyle='#17130f';g.fillRect(0,34,s,16);g.fillRect(0,s-50,s,16);
+  g.fillStyle='#3c3a38';for(let x=16;x<s;x+=36){g.beginPath();g.arc(x,42,4,0,7);g.arc(x,s-42,4,0,7);g.fill();}
+  g.strokeStyle='#4a4a4c';g.lineWidth=6; /* chain */
+  g.beginPath();g.moveTo(0,s*.46);g.quadraticCurveTo(s/2,s*.60,s,s*.46);g.stroke();
+  g.strokeStyle='rgba(190,190,195,.5)';g.lineWidth=2;
+  g.beginPath();g.moveTo(0,s*.46-2);g.quadraticCurveTo(s/2,s*.60-2,s,s*.46-2);g.stroke();
+  g.fillStyle='#55524c';g.fillRect(s/2-15,s*.52,30,38); /* padlock */
+  g.strokeStyle='#55524c';g.lineWidth=7;g.beginPath();g.arc(s/2,s*.52,12,Math.PI,0);g.stroke();
+  g.fillStyle='#0c0a08';g.beginPath();g.arc(s/2,s*.52+16,5,0,7);g.fill();g.fillRect(s/2-2,s*.52+16,4,11);
+  grime(g,s,36,.5);
+});
+/* ---------------- sprites (all drawn, no images) ---------------- */
+function makeSprite(w,h,draw){const c=document.createElement('canvas');c.width=w;c.height=h;
+  draw(c.getContext('2d'),w,h);return c;}
+
+const SPR={};
+SPR.entity=makeSprite(256,512,(g,w,h)=>{ /* the thing in the dark */
+  g.clearRect(0,0,w,h);
+  const cx=w/2;
+  /* tattered black shroud */
+  const grad=g.createLinearGradient(0,60,0,h);
+  grad.addColorStop(0,'rgba(16,14,18,.98)');grad.addColorStop(.75,'rgba(8,7,10,.96)');grad.addColorStop(1,'rgba(4,4,6,0)');
+  g.fillStyle=grad;g.beginPath();
+  g.moveTo(cx-34,86);
+  g.quadraticCurveTo(cx-58,240,cx-72,h-14);
+  for(let x=cx-72;x<cx+72;x+=18)g.lineTo(x+9,h-rr(2,44)),g.lineTo(x+18,h-14);
+  g.quadraticCurveTo(cx+58,240,cx+34,86);
+  g.quadraticCurveTo(cx,64,cx-34,86);g.closePath();g.fill();
+  g.strokeStyle='rgba(168,156,132,.38)';g.lineWidth=3;g.stroke();
+  /* impossibly long arms */
+  g.strokeStyle='rgba(10,9,12,.98)';g.lineCap='round';
+  g.lineWidth=21;g.beginPath();g.moveTo(cx-38,120);g.quadraticCurveTo(cx-88,270,cx-80,428);g.stroke();
+  g.beginPath();g.moveTo(cx+38,120);g.quadraticCurveTo(cx+88,270,cx+80,428);g.stroke();
+  /* pale hands, too many fingers */
+  g.strokeStyle='rgba(178,166,146,.85)';g.lineWidth=5;
+  for(const sx of [-80,80])for(let i=0;i<6;i++){g.beginPath();
+    g.moveTo(cx+sx+(i-2.5)*4,430);g.quadraticCurveTo(cx+sx+(i-2.5)*9,462,cx+sx+(i-2.5)*11,486+((i*37)%18));g.stroke();}
+  /* elongated pale head */
+  const hg=g.createRadialGradient(cx-9,58,6,cx,86,72);
+  hg.addColorStop(0,'#ddd2bd');hg.addColorStop(.7,'#b3a68d');hg.addColorStop(1,'#6d6350');
+  g.fillStyle=hg;g.beginPath();g.ellipse(cx,86,33,54,0,0,7);g.fill();
+  /* hair hanging over the face */
+  g.strokeStyle='rgba(12,10,10,.92)';
+  for(let i=0;i<46;i++){const x=cx+rr(-32,32);g.lineWidth=rr(1.4,3.4);
+    g.beginPath();g.moveTo(x,38+Math.abs(x-cx)*.5);
+    g.quadraticCurveTo(x+rr(-7,7),120,x+rr(-12,12),rr(150,215));g.stroke();}
+  /* hollow eyes and a mouth that is only a seam */
+  g.fillStyle='#050405';
+  g.beginPath();g.ellipse(cx-13,84,6.5,10,0,0,7);g.fill();
+  g.beginPath();g.ellipse(cx+13,84,6.5,10,0,0,7);g.fill();
+  g.strokeStyle='rgba(20,12,10,.9)';g.lineWidth=2.4;
+  g.beginPath();g.moveTo(cx-9,122);g.quadraticCurveTo(cx,127,cx+9,122);g.stroke();
+});
+SPR.reel=makeSprite(160,160,(g,w,h)=>{ /* a confession reel, faintly glowing */
+  const cx=80,cy=78;
+  const glow=g.createRadialGradient(cx,cy,4,cx,cy,78);
+  glow.addColorStop(0,'rgba(255,196,92,.55)');glow.addColorStop(1,'rgba(255,196,92,0)');
+  g.fillStyle=glow;g.fillRect(0,0,w,h);
+  g.fillStyle='#1c1712';g.beginPath();g.arc(cx,cy,46,0,7);g.fill();
+  g.strokeStyle='#c8a75a';g.lineWidth=4;g.beginPath();g.arc(cx,cy,44,0,7);g.stroke();
+  g.fillStyle='#0d0b09';
+  for(let i=0;i<3;i++){const a=i*Math.PI*2/3+.5;
+    g.beginPath();g.arc(cx+Math.cos(a)*25,cy+Math.sin(a)*25,13,0,7);g.fill();
+    g.strokeStyle='rgba(200,167,90,.7)';g.lineWidth=2;g.stroke();}
+  g.fillStyle='#e8c87a';g.beginPath();g.arc(cx,cy,8,0,7);g.fill();
+  g.strokeStyle='rgba(60,44,26,.95)';g.lineWidth=7; /* loose tape trailing */
+  g.beginPath();g.moveTo(cx+40,cy+22);g.quadraticCurveTo(cx+66,cy+52,cx+34,cy+72);g.stroke();
+});
+SPR.battery=makeSprite(120,160,(g)=>{
+  const glow=g.createRadialGradient(60,84,4,60,84,58);
+  glow.addColorStop(0,'rgba(150,230,160,.4)');glow.addColorStop(1,'rgba(150,230,160,0)');
+  g.fillStyle=glow;g.fillRect(0,0,120,160);
+  g.fillStyle='#20261f';g.fillRect(38,44,44,92);
+  g.fillStyle='#7fae6d';g.fillRect(38,44,44,30);
+  g.fillStyle='#c9c9c2';g.fillRect(50,32,20,12);
+  g.fillStyle='#f2e3ae';g.font='bold 30px Georgia';g.textAlign='center';g.fillText('+',60,112);
+  g.strokeStyle='rgba(220,230,210,.65)';g.lineWidth=2;g.strokeRect(38,44,44,92);
+});
+SPR.candle=makeSprite(120,200,(g)=>{
+  const glow=g.createRadialGradient(60,52,2,60,52,58);
+  glow.addColorStop(0,'rgba(255,190,90,.75)');glow.addColorStop(1,'rgba(255,140,40,0)');
+  g.fillStyle=glow;g.fillRect(0,0,120,200);
+  g.fillStyle='#6f6046';g.fillRect(48,66,24,112);
+  g.fillStyle='rgba(160,146,118,.8)';
+  for(let i=0;i<7;i++)g.fillRect(48+rnd()*20,66,3,rr(14,52));
+  g.fillStyle='#3a2c18';g.fillRect(38,176,44,8);
+  const fg=g.createRadialGradient(60,48,1,60,52,17);
+  fg.addColorStop(0,'#fff6d8');fg.addColorStop(.45,'#ffc65e');fg.addColorStop(1,'rgba(255,110,20,0)');
+  g.fillStyle=fg;g.beginPath();g.ellipse(60,48,8,17,0,0,7);g.fill();
+});
+SPR.bell=makeSprite(220,300,(g)=>{ /* one of the eight cast bells */
+  const grad=g.createLinearGradient(40,0,180,0);
+  grad.addColorStop(0,'#2c2620');grad.addColorStop(.38,'#7d6c46');grad.addColorStop(.55,'#a68c55');grad.addColorStop(1,'#241e16');
+  g.fillStyle=grad;g.beginPath();
+  g.moveTo(110,26);g.quadraticCurveTo(150,44,152,110);
+  g.quadraticCurveTo(154,196,186,232);g.lineTo(34,232);
+  g.quadraticCurveTo(66,196,68,110);g.quadraticCurveTo(70,44,110,26);g.fill();
+  g.fillStyle='rgba(0,0,0,.45)';g.fillRect(30,228,160,13);
+  g.strokeStyle='rgba(230,205,150,.5)';g.lineWidth=3;
+  g.beginPath();g.moveTo(52,196);g.quadraticCurveTo(110,214,168,196);g.stroke();
+  g.fillStyle='#171310';g.beginPath();g.arc(110,258,15,0,7);g.fill();
+  g.strokeStyle='rgba(0,0,0,.65)';g.lineWidth=2; /* the crack */
+  g.beginPath();g.moveTo(128,70);g.lineTo(118,120);g.lineTo(132,168);g.lineTo(122,224);g.stroke();
+  grime(g,220,22,.4);
+});
+
+/* ---------------- world objects ---------------- */
+const REEL_SPOTS=[[1.5,1.5],[22.5,1.5],[11.5,7.5],[1.5,13.5],[22.5,13.5],[11.5,21.5]];
+const BATT_SPOTS=[[5.5,3.5],[19.5,5.5],[3.5,10.5],[21.5,16.5],[8.5,19.5],[15.5,11.5]];
+const CANDLE_SPOTS=[[2.5,5.5],[21.5,7.5],[5.5,13.5],[17.5,13.5],[11.5,17.5],[3.5,21.5],[20.5,21.5]];
+const BELL_SPOTS=[[11.5,3.5],[5.5,16.5],[19.5,10.5]];
+
+/* ---------------- audio: all synthesized ---------------- */
+let AC=null, master=null, heartTimer=0;
+function initAudio(){
+  if(AC)return;
+  try{
+    AC=new (window.AudioContext||window.webkitAudioContext)();
+    master=AC.createGain();master.gain.value=.55;master.connect(AC.destination);
+    /* low drone: two detuned sines through a slow filter */
+    const o1=AC.createOscillator(),o2=AC.createOscillator(),dg=AC.createGain(),f=AC.createBiquadFilter();
+    o1.frequency.value=55;o2.frequency.value=55.7;o1.type=o2.type='sine';
+    f.type='lowpass';f.frequency.value=180;dg.gain.value=.05;
+    o1.connect(f);o2.connect(f);f.connect(dg);dg.connect(master);o1.start();o2.start();
+    const lfo=AC.createOscillator(),lg=AC.createGain();
+    lfo.frequency.value=.07;lg.gain.value=.028;lfo.connect(lg);lg.connect(dg.gain);lfo.start();
+    /* room tone: filtered noise, barely there */
+    const nb=noiseBuffer(),ns=AC.createBufferSource(),nf=AC.createBiquadFilter(),ng=AC.createGain();
+    ns.buffer=nb;ns.loop=true;nf.type='bandpass';nf.frequency.value=420;nf.Q.value=.6;ng.gain.value=.012;
+    ns.connect(nf);nf.connect(ng);ng.connect(master);ns.start();
+  }catch(e){AC=null;}
+}
+function noiseBuffer(){const b=AC.createBuffer(1,AC.sampleRate*2,AC.sampleRate);
+  const d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;return b;}
+function tone(freq,dur,type,vol,slideTo){
+  if(!AC)return;const o=AC.createOscillator(),g=AC.createGain(),t=AC.currentTime;
+  o.type=type||'sine';o.frequency.setValueAtTime(freq,t);
+  if(slideTo)o.frequency.exponentialRampToValueAtTime(slideTo,t+dur);
+  g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.0001,t+dur);
+  o.connect(g);g.connect(master);o.start(t);o.stop(t+dur+.05);
+}
+function bellToll(n){ /* the ninth bell: inharmonic partials, wrong on purpose */
+  if(!AC)return;const base=196*Math.pow(2,-(n||0)/24);
+  [[1,.32,3.6],[2.74,.16,2.4],[5.43,.07,1.3],[0.5,.2,4.2]].forEach(([m,v,d])=>tone(base*m,d,'sine',v));
+}
+function whisper(){ if(!AC)return;
+  const s=AC.createBufferSource(),f=AC.createBiquadFilter(),g=AC.createGain(),t=AC.currentTime;
+  s.buffer=noiseBuffer();f.type='bandpass';f.Q.value=9;
+  f.frequency.setValueAtTime(900,t);
+  f.frequency.linearRampToValueAtTime(2100,t+.5);
+  f.frequency.linearRampToValueAtTime(700,t+1.1);
+  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.09,t+.35);
+  g.gain.linearRampToValueAtTime(0,t+1.15);
+  s.connect(f);f.connect(g);g.connect(master);s.start(t);s.stop(t+1.2);
+}
+function heartbeat(intensity){ tone(52,.16,'sine',.28*intensity,38);
+  setTimeout(()=>tone(47,.13,'sine',.2*intensity,36),170); }
+function sting(){ tone(1244,1.4,'sawtooth',.12,1174);tone(1318,1.4,'sawtooth',.12,1244);
+  tone(66,1.8,'sine',.4,33);whisper(); }
+function stepSound(run){ if(!AC)return;
+  const s=AC.createBufferSource(),f=AC.createBiquadFilter(),g=AC.createGain(),t=AC.currentTime;
+  s.buffer=noiseBuffer();f.type='lowpass';f.frequency.value=run?520:380;
+  g.gain.setValueAtTime(run?.10:.06,t);g.gain.exponentialRampToValueAtTime(.0001,t+.13);
+  s.connect(f);f.connect(g);g.connect(master);s.start(t);s.stop(t+.15);
+}
+
+/* ---------------- game state ---------------- */
+const S={mode:'title',time:0,playTime:0,reels:0,sanity:100,battery:100,torch:true,
+  flicker:1,shake:0,toastT:0,whisperT:14,bellT:47,stepAcc:0,deadT:0,stalkT:0};
+const P={x:2.5,y:21.5,dir:-Math.PI/2,bob:0};
+const E={x:21.5,y:3.5,speed:.78,seen:false,freeze:0,pathT:0,tx:21.5,ty:3.5,active:true};
+let pickups=[];
+function resetGame(){
+  P.x=2.5;P.y=21.5;P.dir=-Math.PI/2;P.bob=0;
+  E.x=21.5;E.y=3.5;E.speed=.78;E.freeze=0;E.active=true;
+  S.reels=0;S.sanity=100;S.battery=100;S.torch=true;S.playTime=0;S.shake=0;
+  pickups=[];
+  REEL_SPOTS.forEach(([x,y])=>pickups.push({kind:'reel',x,y,taken:false,scale:.42,bob:Math.random()*7}));
+  BATT_SPOTS.forEach(([x,y])=>pickups.push({kind:'battery',x,y,taken:false,scale:.34,bob:Math.random()*7}));
+  CANDLE_SPOTS.forEach(([x,y])=>pickups.push({kind:'candle',x,y,taken:true,scale:.42,bob:0}));
+  BELL_SPOTS.forEach(([x,y])=>pickups.push({kind:'bell',x,y,taken:true,scale:1.15,bob:0}));
+  updateHUD();setObjective();
+}
+function setObjective(){
+  $('objective').innerHTML = S.reels>=6
+    ? 'The chain is loose — <b>run for the west door</b>'
+    : 'Find the <b>six reels</b> · then reach the west door';
+}
+function updateHUD(){
+  $('sanFill').style.width=clamp(S.sanity,0,100)+'%';
+  $('batFill').style.width=clamp(S.battery,0,100)+'%';
+  $('reelCount').textContent=S.reels;
+}
+let toastTimer=null;
+function toast(msg){const t=$('toast');t.textContent=msg;t.style.opacity=1;
+  clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.style.opacity=0,3400);}
+
+/* ---------------- input ---------------- */
+const keys={};
+addEventListener('keydown',e=>{keys[e.code]=true;
+  if(e.code==='KeyF'&&S.mode==='playing'){S.torch=!S.torch;tone(900,.05,'square',.05);}
+  if(e.code==='KeyE'&&S.mode==='playing')interact();
+  if(e.code==='KeyP'){ if(S.mode==='playing')pauseGame(true);
+    else if(S.mode==='paused')pauseGame(false); }
+  if(['ArrowUp','ArrowDown','Space'].includes(e.code))e.preventDefault();
+});
+addEventListener('keyup',e=>keys[e.code]=false);
+let dragging=false,lastMX=0;
+cv.addEventListener('mousedown',e=>{dragging=true;lastMX=e.clientX;
+  if(S.mode==='playing'&&cv.requestPointerLock&&document.pointerLockElement!==cv){
+    try{const r=cv.requestPointerLock();if(r&&r.catch)r.catch(()=>{});}catch(e){}}});
+addEventListener('mouseup',()=>dragging=false);
+addEventListener('mousemove',e=>{
+  if(S.mode!=='playing')return;
+  if(document.pointerLockElement===cv)P.dir+=e.movementX*.0022;
+  else if(dragging){P.dir+=(e.clientX-lastMX)*.005;lastMX=e.clientX;}
+});
+/* touch: left half = walk forward, right half drag = look */
+let touchLook=null;
+cv.addEventListener('touchstart',e=>{for(const t of e.changedTouches){
+  if(t.clientX<innerWidth/2)keys.TouchFwd=true;
+  else touchLook={id:t.identifier,x:t.clientX};}e.preventDefault();},{passive:false});
+cv.addEventListener('touchmove',e=>{for(const t of e.changedTouches){
+  if(touchLook&&t.identifier===touchLook.id){P.dir+=(t.clientX-touchLook.x)*.008;touchLook.x=t.clientX;}}
+  e.preventDefault();},{passive:false});
+cv.addEventListener('touchend',e=>{keys.TouchFwd=false;touchLook=null;});
+
+function show(id){['title','dead','escaped','paused'].forEach(s=>$(s).style.display=s===id?'flex':'none');
+  const hud=id&&id!=='paused'?'none':'';
+  ['objective','stats','reels','prompt','cross'].forEach(h=>$(h).style.display=hud);}
+function startGame(){initAudio();if(AC&&AC.state==='suspended')AC.resume();
+  resetGame();S.mode='playing';show(null);
+  toast('Somewhere above you, a bell that does not exist begins to toll.');bellToll(0);}
+function pauseGame(on){S.mode=on?'paused':'playing';show(on?'paused':null);
+  if(on&&document.exitPointerLock)document.exitPointerLock();}
+$('startBtn').onclick=startGame;
+$('retryBtn').onclick=startGame;
+$('againBtn').onclick=startGame;
+$('resumeBtn').onclick=()=>pauseGame(false);
+
+function die(){
+  if(S.mode!=='playing')return;
+  S.mode='dying';S.deadT=0;S.shake=1;sting();
+  if(document.exitPointerLock)document.exitPointerLock();
+}
+function escape(){
+  S.mode='escaped';show('escaped');
+  const m=Math.floor(S.playTime/60),s=Math.floor(S.playTime%60);
+  $('escapeText').textContent='You carried all six reels out in '+m+':'+String(s).padStart(2,'0')+
+    ', with '+Math.round(S.sanity)+'% of your mind intact. Behind you, very faintly, a bell that does not exist rings once more.';
+  bellToll(6);setTimeout(()=>bellToll(3),900);
+  if(document.exitPointerLock)document.exitPointerLock();
+}
+function nearestPickup(){
+  let best=null,bd=1.7;
+  for(const p of pickups){if(p.taken)continue;
+    const d=Math.hypot(p.x-P.x,p.y-P.y);if(d<bd){bd=d;best=p;}}
+  return best;
+}
+function nearDoor(){return Math.hypot(0.5-P.x,19.5-P.y)<1.9;}
+function interact(){
+  const p=nearestPickup();
+  if(p&&p.kind==='reel'){
+    p.taken=true;S.reels++;updateHUD();setObjective();bellToll(S.reels);
+    E.speed+=.11; /* every reel makes it bolder */
+    const lines=['Reel one: a child counting bells. She stops at eight. She starts again.',
+      'Reel two: the choir, rehearsing. One voice is not singing. It is breathing.',
+      'Reel three: a confession. “We built the ninth bell out of—” The tape ends.',
+      'Reel four: silence, then your own footsteps, recorded tomorrow.',
+      'Reel five: the warden, whispering your name. He died in 1913.',
+      'Reel six: the tolling itself. The chain on the west door is loose. RUN.'];
+    toast(lines[S.reels-1]);
+    if(S.reels>=6)whisper();
+    return;
+  }
+  if(p&&p.kind==='battery'){
+    p.taken=true;S.battery=clamp(S.battery+55,0,100);updateHUD();
+    tone(660,.12,'sine',.1,990);toast('A fresh battery. The dark steps back, a little.');return;
+  }
+  if(nearDoor()){
+    if(S.reels>=6)escape();
+    else{toast('Chained. Six reels, the warden said. You have '+S.reels+'.');
+      tone(180,.5,'square',.06,90);}
+  }
+}
+/* ---------------- simulation ---------------- */
+function moveActor(a,dx,dy,r){
+  if(!solid(a.x+dx+Math.sign(dx)*r,a.y)&&!solid(a.x+dx+Math.sign(dx)*r,a.y-r*.7)&&!solid(a.x+dx+Math.sign(dx)*r,a.y+r*.7))a.x+=dx;
+  if(!solid(a.x,a.y+dy+Math.sign(dy)*r)&&!solid(a.x-r*.7,a.y+dy+Math.sign(dy)*r)&&!solid(a.x+r*.7,a.y+dy+Math.sign(dy)*r))a.y+=dy;
+}
+function lineOfSight(x1,y1,x2,y2){
+  const d=Math.hypot(x2-x1,y2-y1),steps=Math.ceil(d*8);
+  for(let i=1;i<steps;i++){const t=i/steps;
+    if(solid(lerp(x1,x2,t),lerp(y1,y2,t)))return false;}
+  return true;
+}
+/* BFS pathfinding so it hunts through the house, not through walls */
+function nextStep(sx,sy,tx,ty){
+  const key=(x,y)=>y*MW+x,prev=new Map(),q=[[sx,sy]];prev.set(key(sx,sy),null);
+  while(q.length){const [x,y]=q.shift();
+    if(x===tx&&y===ty){let cur=[x,y],p=prev.get(key(x,y));
+      if(!p)return cur;
+      while(p&&prev.get(key(p[0],p[1]))) {cur=p;p=prev.get(key(p[0],p[1]));}
+      return cur;}
+    for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
+      const nx=x+dx,ny=y+dy;
+      if(nx<0||ny<0||nx>=MW||ny>=MH||MAP[ny][nx]>0||prev.has(key(nx,ny)))continue;
+      prev.set(key(nx,ny),[x,y]);q.push([nx,ny]);}}
+  return [sx,sy];
+}
+function angleDiff(a,b){let d=a-b;while(d>Math.PI)d-=2*Math.PI;while(d<-Math.PI)d+=2*Math.PI;return d;}
+
+function update(dt){
+  S.time+=dt;
+  /* torch flicker: mostly steady, occasionally terrified */
+  S.flicker=1-(Math.random()<.012?Math.random()*.55:Math.random()*.05);
+  if(S.mode==='title'){ /* slow drift behind the title for the backdrop */
+    P.dir+=dt*.045;return;
+  }
+  if(S.mode==='dying'){S.deadT+=dt;S.shake=Math.max(0,1-S.deadT*.8);
+    if(S.deadT>1.5){S.mode='dead';show('dead');
+      $('deadText').textContent='You recovered '+S.reels+' of the six reels, and lasted '+
+        Math.floor(S.playTime/60)+':'+String(Math.floor(S.playTime%60)).padStart(2,'0')+
+        '. The house keeps the rest.';}
+    return;
+  }
+  if(S.mode!=='playing')return;
+  S.playTime+=dt;
+
+  /* --- player movement --- */
+  const run=keys.ShiftLeft||keys.ShiftRight;
+  const speed=run?3.55:2.15;
+  let mx=0,my=0;
+  const f=(keys.KeyW||keys.ArrowUp||keys.TouchFwd?1:0)-(keys.KeyS||keys.ArrowDown?1:0);
+  const s=(keys.KeyD?1:0)-(keys.KeyA?1:0);
+  if(keys.ArrowLeft)P.dir-=1.9*dt;
+  if(keys.ArrowRight)P.dir+=1.9*dt;
+  mx=(Math.cos(P.dir)*f-Math.sin(P.dir)*s);
+  my=(Math.sin(P.dir)*f+Math.cos(P.dir)*s);
+  const ml=Math.hypot(mx,my);
+  if(ml>0){mx=mx/ml*speed*dt;my=my/ml*speed*dt;moveActor(P,mx,my,.22);
+    P.bob+=dt*(run?11:7.5);S.stepAcc+=dt*(run?2.6:1.7);
+    if(S.stepAcc>1){S.stepAcc=0;stepSound(run);}
+  }
+
+  /* --- battery & sanity --- */
+  if(S.torch&&S.battery>0)S.battery=Math.max(0,S.battery-dt*.85);
+  const eDist=Math.hypot(E.x-P.x,E.y-P.y);
+  const eSeen=E.active&&eDist<9&&lineOfSight(P.x,P.y,E.x,E.y)&&
+    Math.abs(angleDiff(Math.atan2(E.y-P.y,E.x-P.x),P.dir))<.62;
+  E.seen=eSeen;
+  let drain=0;
+  if(!S.torch||S.battery<=0)drain+=1.1;            /* darkness eats at you */
+  if(eDist<4.5)drain+=(4.5-eDist)*2.6;              /* its nearness, worse */
+  if(eSeen&&eDist<6)drain+=2.2;                     /* looking at it, worst */
+  S.sanity=clamp(S.sanity-drain*dt+(drain===0?dt*.55:0),0,100);
+  if(S.sanity<=0){toast('Your mind lets go of the house. The house does not let go of you.');die();}
+  updateHUD();
+
+  /* --- the entity: it moves when unseen --- */
+  if(E.active){
+    if(eSeen&&S.torch&&S.battery>0){E.freeze=Math.min(1,E.freeze+dt*3);}
+    else E.freeze=Math.max(0,E.freeze-dt*2);
+    const creep=eSeen?.16:1; /* watched, it only creeps; unwatched, it comes */
+    E.pathT-=dt;
+    if(E.pathT<=0){E.pathT=.45;
+      const [nx,ny]=nextStep(Math.floor(E.x),Math.floor(E.y),Math.floor(P.x),Math.floor(P.y));
+      E.tx=nx+.5;E.ty=ny+.5;}
+    const dx=E.tx-E.x,dy=E.ty-E.y,dl=Math.hypot(dx,dy);
+    if(dl>.03){const v=E.speed*creep*(1-E.freeze*.85)*dt;
+      moveActor(E,dx/dl*Math.min(v,dl),dy/dl*Math.min(v,dl),.24);}
+    if(eDist<.62)die();
+    /* if you outrun it for long, it is simply... elsewhere. Closer. */
+    if(eDist>13&&!eSeen){S.stalkT+=dt;
+      if(S.stalkT>18){S.stalkT=0;
+        for(let tries=0;tries<80;tries++){
+          const a=Math.random()*Math.PI*2,d=6.5+Math.random()*3;
+          const nx=P.x+Math.cos(a)*d,ny=P.y+Math.sin(a)*d;
+          if(!solid(nx,ny)&&!lineOfSight(P.x,P.y,nx,ny)){E.x=nx;E.y=ny;whisper();break;}
+        }}}
+    else S.stalkT=0;
+    /* heartbeat quickens as it closes in */
+    heartTimer-=dt;
+    if(eDist<7&&heartTimer<=0){heartbeat(clamp(1.15-eDist/7,.15,1));
+      heartTimer=lerp(.42,1.25,clamp(eDist/7,0,1));}
+    if(eSeen&&Math.random()<dt*.25)whisper();
+  }
+  S.whisperT-=dt; if(S.whisperT<=0){S.whisperT=rr(16,34);whisper();}
+  S.bellT-=dt; if(S.bellT<=0){S.bellT=rr(38,64);bellToll(S.reels);}
+
+  /* --- interaction prompt --- */
+  const p=nearestPickup();
+  $('prompt').textContent =
+    p&&p.kind==='reel' ? 'E — take the reel' :
+    p&&p.kind==='battery' ? 'E — take the battery' :
+    nearDoor() ? (S.reels>=6?'E — open the west door':'E — the chained west door') : '';
+  S.shake=Math.max(0,S.shake-dt*1.4);
+}
+
+/* ---------------- rendering: raycast first person ---------------- */
+const FOV=1.18, COL=3, NCOL=Math.ceil(W/COL);
+const zbuf=new Float32Array(NCOL);
+function castRay(angle){
+  const dx=Math.cos(angle),dy=Math.sin(angle);
+  let mx=Math.floor(P.x),my=Math.floor(P.y);
+  const ddx=Math.abs(1/(dx||1e-9)),ddy=Math.abs(1/(dy||1e-9));
+  const sx=dx<0?-1:1, sy=dy<0?-1:1;
+  let sdx=dx<0?(P.x-mx)*ddx:(mx+1-P.x)*ddx;
+  let sdy=dy<0?(P.y-my)*ddy:(my+1-P.y)*ddy;
+  let side=0,cell=0,guard=0;
+  while(guard++<64){
+    if(sdx<sdy){sdx+=ddx;mx+=sx;side=0;}else{sdy+=ddy;my+=sy;side=1;}
+    if(mx<0||my<0||mx>=MW||my>=MH){cell=2;break;}
+    if(MAP[my][mx]>0){cell=MAP[my][mx];break;}
+  }
+  const dist=side===0?sdx-ddx:sdy-ddy;
+  let wallX=side===0?P.y+dist*dy:P.x+dist*dx;
+  wallX-=Math.floor(wallX);
+  return {dist:Math.max(dist,.0001),side,cell,wallX};
+}
+function drawSprite(img,x,y,scale,alpha,grounded){
+  const dx=x-P.x,dy=y-P.y;
+  const dist=Math.hypot(dx,dy);
+  if(dist<.12)return;
+  const ang=angleDiff(Math.atan2(dy,dx),P.dir);
+  if(Math.abs(ang)>FOV*.85)return;
+  const corr=dist*Math.cos(ang);
+  const size=H*scale/corr;
+  const sx=W/2+Math.tan(ang)/(2*Math.tan(FOV/2))*W;
+  const horizon=H/2+Math.sin(P.bob)*4;
+  const sy=grounded?horizon+ (H*.5)/corr - size
+                   :horizon-size/2+Math.sin(S.time*2+x)*size*.02;
+  const wdt=size*(img.width/img.height);
+  /* draw in vertical strips so walls occlude it correctly */
+  const strip=6;
+  ctx.globalAlpha=alpha;
+  for(let px=-wdt/2;px<wdt/2;px+=strip){
+    const col=Math.floor((sx+px)/COL);
+    if(col<0||col>=NCOL||zbuf[col]<corr-.05)continue;
+    const u=(px+wdt/2)/wdt*img.width;
+    ctx.drawImage(img,u,0,Math.max(1,strip/wdt*img.width),img.height,
+      sx+px,sy,strip+1,size);
+  }
+  ctx.globalAlpha=1;
+}
+let grainSeed=0;
+function render(){
+  const horizon=H/2+Math.sin(P.bob)*4+
+    (S.shake>0?(Math.random()-.5)*S.shake*26:0);
+  const shakeX=S.shake>0?(Math.random()-.5)*S.shake*26:0;
+  ctx.save();ctx.translate(shakeX,0);
+
+  /* ceiling: beams receding into black */
+  let g=ctx.createLinearGradient(0,0,0,horizon);
+  g.addColorStop(0,'#030202');g.addColorStop(1,'#171208');
+  ctx.fillStyle=g;ctx.fillRect(-30,0,W+60,horizon+1);
+  ctx.strokeStyle='rgba(0,0,0,.5)';
+  for(let i=0;i<9;i++){const t=i/9,y=horizon-Math.pow(t,1.7)*horizon;
+    ctx.lineWidth=1.5+t*10;ctx.beginPath();ctx.moveTo(-30,y);ctx.lineTo(W+30,y);ctx.stroke();}
+  /* floor: boards, then a wet sheen toward the light */
+  g=ctx.createLinearGradient(0,horizon,0,H);
+  g.addColorStop(0,'#100b06');g.addColorStop(.55,'#241a10');g.addColorStop(1,'#0a0603');
+  ctx.fillStyle=g;ctx.fillRect(-30,horizon,W+60,H-horizon);
+  ctx.strokeStyle='rgba(0,0,0,.26)';ctx.lineWidth=1;
+  for(let i=0;i<14;i++){const t=i/14,y=horizon+Math.pow(t,1.65)*(H-horizon);
+    ctx.beginPath();ctx.moveTo(-30,y);ctx.lineTo(W+30,y);ctx.stroke();}
+  ctx.strokeStyle='rgba(0,0,0,.4)';
+  for(let i=-8;i<=8;i++){ctx.beginPath();
+    ctx.moveTo(W/2+i*W*.028,horizon);ctx.lineTo(W/2+i*W*.24,H);ctx.stroke();}
+
+  /* walls */
+  for(let i=0;i<NCOL;i++){
+    const camX=(i*COL)/W*2-1;
+    const ang=P.dir+Math.atan(camX*Math.tan(FOV/2));
+    const hit=castRay(ang);
+    const corr=hit.dist*Math.cos(ang-P.dir);
+    zbuf[i]=corr;
+    const wallH=H/corr;
+    const y0=horizon-wallH/2;
+    const tex=TEX[hit.cell]||TEX[1];
+    /* varied wall dressing by cell position, so rooms read differently */
+    ctx.drawImage(tex,hit.wallX*255,0,2,256,i*COL,y0,COL+1,wallH);
+    /* distance + side shading: the dark is the point */
+    const shade=clamp(1-Math.exp(-corr*.30),0,.94)+(hit.side?.10:0);
+    ctx.fillStyle='rgba(2,2,4,'+clamp(shade,0,.96)+')';
+    ctx.fillRect(i*COL,y0,COL+1,wallH);
+    /* warm falloff near the player, as if the torch grazes the wall */
+    if(corr<3.2){ctx.fillStyle='rgba(255,186,96,'+(.10*(1-corr/3.2)*S.flicker)+')';
+      ctx.fillRect(i*COL,y0,COL+1,wallH);}
+  }
+
+  /* sprites, far to near */
+  const drawList=[];
+  for(const p of pickups){
+    if(p.kind==='candle'||p.kind==='bell'||!p.taken)
+      drawList.push({img:SPR[p.kind],x:p.x,y:p.y,scale:p.scale,
+        grounded:p.kind!=='reel'&&p.kind!=='battery',alpha:1,kind:p.kind});
+  }
+  if(E.active&&S.mode!=='dying')
+    drawList.push({img:SPR.entity,x:E.x,y:E.y,scale:1.04,grounded:true,alpha:1,kind:'entity'});
+  drawList.sort((a,b)=>dist2(P.x,P.y,b.x,b.y)-dist2(P.x,P.y,a.x,a.y));
+  for(const d of drawList){
+    const dist=Math.hypot(d.x-P.x,d.y-P.y);
+    let alpha=clamp(1.25-dist/11,.06,1);
+    if(d.kind==='entity'){
+      /* half-seen: solid only when close and lit, a suggestion otherwise */
+      const lit=S.torch&&S.battery>0;
+      alpha=clamp(1.5-dist/(lit?8.5:5.2),.05,.97);
+      if(dist>7)alpha*=.55;
+    }
+    if(d.kind==='candle')alpha=clamp(1.3-dist/9,.08,1);
+    drawSprite(d.img,d.x,d.y,d.scale,alpha,d.grounded);
+  }
+  /* its eyes catch the light before the rest of it does */
+  if(E.active&&S.mode!=='dying'){
+    const dx=E.x-P.x,dy=E.y-P.y,dist=Math.hypot(dx,dy);
+    const ang=angleDiff(Math.atan2(dy,dx),P.dir);
+    if(Math.abs(ang)<FOV*.7&&dist<11&&lineOfSight(P.x,P.y,E.x,E.y)){
+      const corr=dist*Math.cos(ang),size=H*1.04/corr;
+      const sx=W/2+Math.tan(ang)/(2*Math.tan(FOV/2))*W;
+      const sy=horizon+(H*.5)/corr-size;
+      const eyeY=sy+size*.165,eyeGap=size*.052,er=Math.max(1.1,size*.008);
+      const glow=clamp(1.2-dist/11,0,1)*(S.torch?.95:.45);
+      ctx.fillStyle='rgba(255,238,200,'+glow+')';
+      ctx.shadowColor='rgba(255,220,160,.95)';ctx.shadowBlur=13;
+      ctx.beginPath();ctx.arc(sx-eyeGap,eyeY,er,0,7);ctx.arc(sx+eyeGap,eyeY,er,0,7);ctx.fill();
+      ctx.shadowBlur=0;
+    }
+  }
+
+  /* dying: it fills the screen */
+  if(S.mode==='dying'){
+    const t=clamp(S.deadT/1.1,0,1),size=H*(.85+t*1.9);
+    ctx.globalAlpha=clamp(t*1.6,0,1);
+    ctx.drawImage(SPR.entity,W/2-size*.25,H*.40-size*.168,size*.5,size);
+    ctx.globalAlpha=1;
+    ctx.fillStyle='rgba(70,4,4,'+(t*.5)+')';ctx.fillRect(-30,0,W+60,H);
+  }
+  ctx.restore();
+
+  /* ---- darkness, torch cone, vignette, grain ---- */
+  const lit=S.torch&&S.battery>0&&S.mode!=='dead';
+  const cx=W/2,cy=H*.54;
+  const dark=ctx.createRadialGradient(cx,cy,H*.06,cx,cy,H*(lit?.86:.30));
+  if(lit){
+    const f=S.flicker*(0.55+0.45*clamp(S.battery/35,0,1));
+    dark.addColorStop(0,'rgba(0,0,0,'+(0.05+0.25*(1-f))+')');
+    dark.addColorStop(.45,'rgba(0,0,0,'+(0.25+0.3*(1-f))+')');
+    dark.addColorStop(1,'rgba(0,0,0,.965)');
+  }else{
+    dark.addColorStop(0,'rgba(0,0,0,.42)');
+    dark.addColorStop(1,'rgba(0,0,0,.985)');
+  }
+  ctx.fillStyle=dark;ctx.fillRect(0,0,W,H);
+  if(lit){ /* warm heart of the beam */
+    const beam=ctx.createRadialGradient(cx,cy,10,cx,cy,H*.52*S.flicker);
+    beam.addColorStop(0,'rgba(255,205,120,.24)');
+    beam.addColorStop(.6,'rgba(255,180,90,.06)');
+    beam.addColorStop(1,'rgba(255,180,90,0)');
+    ctx.fillStyle=beam;ctx.fillRect(0,0,W,H);
+  }
+  /* low sanity: the edges of the world pulse red */
+  if(S.mode==='playing'&&S.sanity<38){
+    const pulse=.16+.12*Math.sin(S.time*4.2);
+    const vg=ctx.createRadialGradient(cx,cy,H*.34,cx,cy,H*.85);
+    vg.addColorStop(0,'rgba(90,0,0,0)');
+    vg.addColorStop(1,'rgba(90,0,0,'+pulse*(1-S.sanity/38)+')');
+    ctx.fillStyle=vg;ctx.fillRect(0,0,W,H);
+  }
+  /* film grain */
+  grainSeed=(grainSeed+1)%3;
+  ctx.fillStyle='rgba(255,255,255,.05)';
+  for(let i=0;i<420;i++){
+    const x=(Math.random()*W)|0,y=(Math.random()*H)|0;
+    ctx.fillRect(x,y,1.4,1.4);
+  }
+  ctx.fillStyle='rgba(0,0,0,.16)';
+  for(let i=0;i<260;i++)ctx.fillRect((Math.random()*W)|0,(Math.random()*H)|0,1.6,1.6);
+  /* occasional scratch line, like damaged film */
+  if(Math.random()<.05){ctx.fillStyle='rgba(255,255,255,.05)';
+    ctx.fillRect(Math.random()*W,0,1,H);}
+}
+
+/* ---------------- main loop ---------------- */
+let last=performance.now();
+function frame(now){
+  const dt=Math.min(.05,(now-last)/1000);last=now;
+  update(dt);render();
+  requestAnimationFrame(frame);
+}
+resetGame();
+/* screenshot / playtest harness: ?shot=title|corridor|entity|death
+   poses the real game in a real state; used for the entry screenshots */
+const shot=new URLSearchParams(location.search).get('shot');
+if(shot){
+  const pose=(px,py,dir,ex,ey,extra)=>{
+    P.x=px;P.y=py;P.dir=dir;E.x=ex;E.y=ey;Object.assign(S,extra||{});
+    S.mode='playing';show(null);updateHUD();setObjective();};
+  if(shot==='title'){P.x=11.5;P.y=21.5;P.dir=-Math.PI/2;E.x=11.5;E.y=16.5;S.mode='title';}
+  if(shot==='corridor')pose(4.7,21.3,-.02,9.2,21.75,{reels:2,sanity:86,battery:72});
+  if(shot==='entity')pose(11.5,13.5,-Math.PI/2,11.15,11.3,{reels:4,sanity:31,battery:44});
+  if(shot==='death'){pose(11.5,13.5,-Math.PI/2,11.5,11.3,{reels:5,sanity:8,battery:18});
+    S.mode='dead';show('dead');
+    $('deadText').textContent='You recovered 5 of the six reels, and lasted 5:47. The house keeps the rest.';}
+  if(shot==='escape'){pose(2.6,19.5,Math.PI,21.5,3.5,{reels:6,sanity:57,battery:39});
+    S.mode='escaped';show('escaped');
+    $('escapeText').textContent='You carried all six reels out in 6:41, with 57% of your mind intact. Behind you, very faintly, a bell that does not exist rings once more.';}
+  /* settle a few frames so flicker/grain look natural, then hold still */
+  let n=0;const settle=()=>{render();if(++n<14)requestAnimationFrame(settle);};
+  requestAnimationFrame(settle);
+}else{
+  requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
